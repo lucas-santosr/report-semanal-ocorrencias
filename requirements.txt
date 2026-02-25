@@ -1,0 +1,6 @@
+psycopg2-binary>=2.9
+pandas>=2.0
+openai>=1.0                 # se AI_PROVIDER = "openai"
+google-generativeai>=0.8    # se AI_PROVIDER = "gemini"
+schedule>=1.2               # agendamento automático (opcional)
+python-dotenv>=1.0          # leitura de variáveis do .env

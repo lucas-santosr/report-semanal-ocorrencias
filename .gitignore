@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.log
+
+# Ambiente virtual
+.venv/
+
+# Arquivos de ambiente / credenciais locais
+.env
+.env.*
+.env.local
+
+# Configurações locais opcionais (não versionar segredos)
+config.local.py
+
+# IDE / editor
+.vscode/
+.idea/
+
