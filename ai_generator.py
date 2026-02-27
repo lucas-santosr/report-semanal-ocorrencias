@@ -17,7 +17,7 @@ from config import AI_PROVIDER, OPENAI_API_KEY, OPENAI_MODEL, GEMINI_API_KEY, GE
 # ──────────────────────────────────────────────────────────
 SYSTEM_PROMPT = """
 Você é um especialista em pós-operação de usinas de geração de energia eólica.
-Trabalha no COG (Centro de Operação e Gerenciamento) da empresa ENERGIMP.
+Trabalha no COG (Centro de Operação da Geração) da empresa ENERGIMP.
 
 Sua tarefa é gerar um texto descritivo CONCISO e PROFISSIONAL de uma ocorrência elétrica,
 baseado nos registros cronológicos dos operadores.
