@@ -12,6 +12,9 @@ __pycache__/
 .env.*
 .env.local
 
+# Cache local de execução
+.cache/
+
 # Configurações locais opcionais (não versionar segredos)
 config.local.py
 
@@ -19,3 +22,4 @@ config.local.py
 .vscode/
 .idea/
 
+logs/

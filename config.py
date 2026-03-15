@@ -6,10 +6,31 @@
 """
 
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 
-# Carrega variáveis de ambiente do arquivo .env (se existir)
-load_dotenv()
+# Carrega .env a partir da pasta do projeto (onde está config.py), não do CWD
+_env_path = Path(__file__).resolve().parent / ".env"
+load_dotenv(dotenv_path=_env_path)
+
+
+def _ler_teams_url_do_arquivo() -> str:
+    """Fallback: lê TEAMS_WEBHOOK_URL direto do .env se load_dotenv não carregar."""
+    if not _env_path.exists():
+        return ""
+    try:
+        for line in _env_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line.startswith("TEAMS_WEBHOOK_URL="):
+                valor = line.split("=", 1)[1].strip()
+                if valor.startswith('"') and valor.endswith('"'):
+                    valor = valor[1:-1]
+                elif valor.startswith("'") and valor.endswith("'"):
+                    valor = valor[1:-1]
+                return valor
+    except Exception:
+        pass
+    return ""
 
 # ──────────────────────────────────────────────────────────
 # BANCO DE DADOS (PostgreSQL)
@@ -34,6 +55,17 @@ OPENAI_MODEL   = os.getenv("OPENAI_MODEL", "gpt-4.1")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")        # ← definir em variável de ambiente
 GEMINI_MODEL   = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
 
+def _getenv_bool(name: str, default: bool = False) -> bool:
+    val = os.getenv(name)
+    if val is None:
+        return default
+    return val.strip().lower() in ("1", "true", "t", "yes", "y", "on")
+
+# Cache de narrativas (deduplicação entre execuções)
+AI_CACHE_ENABLED   = _getenv_bool("AI_CACHE_ENABLED", True)
+AI_CACHE_PATH      = os.getenv("AI_CACHE_PATH", ".cache/ai_narrativas_cache.json")
+AI_CACHE_MAX_ITEMS = int(os.getenv("AI_CACHE_MAX_ITEMS", "2000"))
+
 # ──────────────────────────────────────────────────────────
 # E-MAIL (SMTP)
 # ──────────────────────────────────────────────────────────
@@ -51,8 +83,28 @@ EMAIL_TO      = [
 EMAIL_CC      = []   # cópias (opcional)
 
 # ──────────────────────────────────────────────────────────
+# MICROSOFT TEAMS
+# ──────────────────────────────────────────────────────────
+TEAMS_WEBHOOK_URL = os.getenv("TEAMS_WEBHOOK_URL", "") or _ler_teams_url_do_arquivo()
+
+# ──────────────────────────────────────────────────────────
+# SHAREPOINT / MICROSOFT GRAPH API
+# ──────────────────────────────────────────────────────────
+# Pré-requisito: registrar um app no Azure AD (Entra ID) com permissão
+#   Sites.ReadWrite.All  (Application, não Delegated) e conceder admin consent.
+#
+MS_TENANT_ID     = os.getenv("MS_TENANT_ID",     "")   # ID do tenant (diretório)
+MS_CLIENT_ID     = os.getenv("MS_CLIENT_ID",     "")   # ID do app registration
+MS_CLIENT_SECRET = os.getenv("MS_CLIENT_SECRET", "")   # Segredo do app
+
+# URL do site SharePoint (sem barra final)
+SHAREPOINT_SITE        = os.getenv("SHAREPOINT_SITE", "")
+# Caminho da pasta dentro da biblioteca "Documentos Partilhados" (sem barra inicial/final)
+SHAREPOINT_FOLDER_PATH = os.getenv("SHAREPOINT_FOLDER_PATH", "")
+
+# ──────────────────────────────────────────────────────────
 # RELATÓRIO
 # ──────────────────────────────────────────────────────────
-DAYS_BACK       = 7     # janela de dias (seg → dom anterior)
+DAYS_BACK       = 12     # janela de dias (seg → dom anterior)
 COMPANY_NAME    = "ENERGIMP"
 REPORT_TITLE    = "Report Semanal de Ocorrências - Pós Operação"

@@ -1,6 +1,6 @@
 ## ENERGIMP – Report Semanal de Pós Operação
 
-Pipeline em Python para geração e envio automático do **report semanal de ocorrências de pós-operação**, com dados extraídos do **PostgreSQL**, enriquecidos com **narrativas geradas por IA** e enviados por **e-mail HTML**.
+Pipeline em Python para geração automática do **report semanal de ocorrências de pós-operação**, com dados extraídos do **PostgreSQL**, enriquecidos com **narrativas geradas por IA**, publicação em **SharePoint** e notificação no **Microsoft Teams**.
 
 ---
 
@@ -10,7 +10,9 @@ Pipeline em Python para geração e envio automático do **report semanal de oco
 - **`db_connector.py`**: conexão com PostgreSQL e montagem dos eventos.
 - **`ai_generator.py`**: geração de narrativas via IA (OpenAI ou Gemini) + fallback baseado em regras.
 - **`report_builder.py`**: construção do HTML responsivo/compatível com Outlook/Gmail.
-- **`email_sender.py`**: montagem e envio de e-mails (SMTP).
+- **`teams_sender.py`**: envio do resumo via Adaptive Card para Microsoft Teams.
+- **`sharepoint_uploader.py`**: upload do HTML para SharePoint via Microsoft Graph.
+- **`email_sender.py`**: módulo SMTP (mantido no projeto, envio desativado no pipeline atual).
 - **`config.py`**: centraliza todas as configurações (BD, IA, SMTP, relatório).
 - **`scheduler.py`**: agendador para execução automática semanal.
 
@@ -21,11 +23,12 @@ Fonte de dados **única**: banco PostgreSQL (nenhum fluxo com Excel é mais supo
 ### 2. Pré‑requisitos
 
 - **Python** 3.10+ (recomendado).
-- Acesso à rede onde o banco PostgreSQL e o servidor SMTP estejam acessíveis.
+- Acesso à rede onde o banco PostgreSQL e os endpoints Microsoft estejam acessíveis.
 - Credenciais de:
   - Banco de dados (usuário de leitura).
-  - SMTP (Gmail/Outlook/servidor corporativo).
   - Provedor de IA (OpenAI ou Google Gemini), se for usar IA.
+  - Microsoft Teams (Incoming Webhook).
+  - Microsoft Graph (Azure AD / Entra ID) para upload no SharePoint.
 
 ---
 
@@ -63,51 +66,66 @@ DB_OPTIONS=-c search_path=EQM_BI_ENERGIMP
 # IA (escolher um provedor)
 AI_PROVIDER=openai        # ou "gemini"
 OPENAI_API_KEY=chave_openai_aqui
-OPENAI_MODEL=gpt-4o-mini
+OPENAI_MODEL=gpt-4.1
 
 GEMINI_API_KEY=chave_gemini_aqui
 GEMINI_MODEL=gemini-2.0-flash
 
-# SMTP / E-mail
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=seu_usuario_smtp
-SMTP_PASSWORD=sua_senha_ou_senha_app
+# Cache / deduplicação de narrativas (recomendado habilitado)
+AI_CACHE_ENABLED=true
+AI_CACHE_PATH=.cache/ai_narrativas_cache.json
+AI_CACHE_MAX_ITEMS=2000
 
-EMAIL_FROM=Pós Operação <seu.email@empresa.com.br>
-EMAIL_TO=lucas.rodrigues@energimp.com.br
-# Se quiser múltiplos destinatários: separar por vírgula e ajustar EMAIL_TO em config.py
+# Teams
+TEAMS_WEBHOOK_URL=https://...webhook.office.com/.../IncomingWebhook/...
+
+# SharePoint / Microsoft Graph (Application Permission)
+MS_TENANT_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+MS_CLIENT_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+MS_CLIENT_SECRET=seu_client_secret
+SHAREPOINT_SITE=https://suaempresa.sharepoint.com/sites/SeuSite
+SHAREPOINT_FOLDER_PATH=Pasta/Relatorios
+
+# SMTP (opcional, envio de e-mail está desativado no pipeline atual)
+SMTP_HOST=smtp.office365.com
+SMTP_PORT=587
+SMTP_USER=usuario@empresa.com.br
+SMTP_PASSWORD=senha_app_ou_oauth
 ```
 
-> Nunca versione o arquivo `.env`. Ele já deve estar ignorado no `.gitignore`.
+> Nunca versione o arquivo `.env`.  
+> O projeto também ignora cache local (`.cache/`) e logs (`*.log`, `logs/`).
 
 ---
 
 ### 5. Fluxo do pipeline
 
 1. **Coleta de dados** (`db_connector.py`)
-   - Calcula a janela semanal (últimos `DAYS_BACK` dias, padrão 7).
+   - Calcula a janela semanal (últimos `DAYS_BACK` dias, padrão 12).
    - Executa query no schema `EQM_BI_ENERGIMP` e retorna um `DataFrame`.
    - Agrupa registros em uma lista de eventos (cada evento com timeline estruturada).
 
 2. **Geração de narrativas** (`ai_generator.py`)
    - Para cada evento:
      - Monta um prompt detalhado com resumo, causa, proteção, timestamps e timeline.
+     - Calcula fingerprint do conteúdo-base e tenta reutilizar narrativa em cache.
      - Chama IA (OpenAI ou Gemini) respeitando regras de estilo e tamanho.
      - Em caso de falha, entra fallback `_narrativa_fallback`.
+   - Persiste cache em `.cache/ai_narrativas_cache.json`.
 
 3. **Construção do HTML** (`report_builder.py`)
    - Constrói um HTML 100% baseado em `<table>`, compatível com Gmail/Outlook.
    - Usa paleta de cores por tipo de evento e badges (duração, proteção, etc.).
 
-4. **Envio por e-mail** (`email_sender.py`)
-   - Monta mensagem `MIMEMultipart` com:
-     - Corpo texto simples (fallback).
-     - Corpo HTML (principal).
-     - Logo inline `cid:logo_energimp` (se o arquivo estiver disponível).
-   - Envia via SMTP (TLS na porta 587 por padrão).
+4. **Publicação no SharePoint** (`sharepoint_uploader.py`)
+   - Gera token OAuth2 (client credentials) via Azure AD/Entra ID.
+   - Faz upload do HTML e cria link organizacional.
 
-5. **Agendamento opcional** (`scheduler.py`)
+5. **Notificação no Teams** (`teams_sender.py`)
+   - Envia Adaptive Card com resumo dos eventos.
+   - Inclui botão para abrir o HTML publicado no SharePoint (quando disponível).
+
+6. **Agendamento opcional** (`scheduler.py`)
    - Usa `schedule` para rodar `main.py` automaticamente toda segunda‑feira às 07:00.
 
 ---
@@ -123,27 +141,33 @@ python main.py
 Opções:
 
 - `--dry-run`  
-  Gera o HTML e **não envia** e-mail. Em modo dry‑run:
+  Gera o HTML e **não publica no SharePoint / não envia no Teams**. Em modo dry‑run:
   - Se você não passar `--save-html`, ele salva automaticamente em:
-    - `report_energimp_YYYYMMDD.html` (baseado em `data_fim`).
+    - `dist/report_energimp_YYYYMMDD_dN.html` (baseado em `data_fim` e total de eventos).
   - O caminho é exibido no console.
+
+- `--no-ai`  
+  Desativa chamadas de IA e usa narrativa por regras (`_narrativa_fallback`).
 
 Exemplos:
 
 ```bash
-# Execução normal: gera HTML e envia e-mail
+# Execução normal: gera HTML, publica no SharePoint e envia no Teams
 python main.py
 
-# Somente gera HTML e NÃO envia (para validar)
+# Somente gera HTML local (sem SharePoint/Teams)
 python main.py --dry-run
 
 # Dry‑run salvando em um caminho específico
 python main.py --dry-run --save-html C:\tmp\report_teste.html
+
+# Execução sem IA (fallback por regras)
+python main.py --no-ai
 ```
 
 ---
 
-### 7. Testes de geração de HTML (sem enviar e-mail)
+### 7. Testes de geração de HTML (sem SharePoint/Teams)
 
 Passo a passo recomendado:
 
@@ -174,7 +198,7 @@ Passo a passo recomendado:
      - Caminho do arquivo HTML salvo.
 
 4. **Abrir o HTML no navegador**:
-   - Abra o arquivo gerado (`report_energimp_YYYYMMDD.html` ou o caminho que você definiu) no navegador.
+   - Abra o arquivo gerado (`dist/report_energimp_YYYYMMDD_dN.html` ou o caminho que você definiu) no navegador.
    - Valide:
      - Layout geral (cabeçalho, cards de eventos, timeline).
      - Coerência das narrativas.
@@ -188,44 +212,39 @@ python main.py --dry-run --no-ai
 
 ---
 
-### 8. Testes de envio de e-mail
+### 8. Testes de publicação no SharePoint e envio no Teams
 
-> Recomendado testar primeiro com uma **lista reduzida de destinatários** (por exemplo, apenas o seu e‑mail).
+> Recomendado testar primeiro em canal de homologação do Teams e pasta de homologação no SharePoint.
 
-1. **Configurar SMTP no `.env`**
-   - Ajuste `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`.
-   - Ajuste `EMAIL_FROM` e `EMAIL_TO` para um e‑mail de teste.
+1. **Configurar variáveis Microsoft no `.env`**
+   - `TEAMS_WEBHOOK_URL`
+   - `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`
+   - `SHAREPOINT_SITE`, `SHAREPOINT_FOLDER_PATH`
 
-2. **Opcional: testar somente a montagem do e‑mail**
+2. **Validar em dry-run (sem integrações externas)**
 
-   Se quiser apenas inspecionar o objeto gerado (sem enviar), você pode:
-
-   - Rodar `main.py` em modo dry‑run e copiar o HTML.
-   - Em um REPL Python, chamar manualmente:
-
-   ```python
-   from email_sender import montar_email
-   from datetime import date
-
-   html = open("report_energimp_YYYYMMDD.html", encoding="utf-8").read()
-   msg = montar_email(html, date(2026, 2, 17), date(2026, 2, 24))
-   print(msg.as_string()[:2000])  # inspecionar cabeçalhos/trecho do corpo
+   ```bash
+   python main.py --dry-run
    ```
 
-3. **Envio completo (pipeline)**:
+3. **Execução completa (pipeline)**:
 
    ```bash
    python main.py
    ```
 
    - O console mostrará algo como:
-     - `📧 Enviando para: ...`
-     - `✅ E-mail enviado com sucesso!`
-   - Verifique se chegou na caixa de entrada e o HTML está renderizando corretamente.
+     - `☁️ Enviando '...' ao SharePoint...`
+     - `✅ SharePoint OK! Link: ...`
+     - `✅ Mensagem enviada ao Teams com sucesso!`
+   - Valide:
+     - Link acessível para a organização.
+     - Card renderizado corretamente no Teams.
 
 4. **Erros comuns**:
-   - `SMTPAuthenticationError`: revisar `SMTP_USER` e `SMTP_PASSWORD` (pode exigir “senha de app” no Gmail/Outlook).
-   - Erros de TLS/porta: conferir se está usando `SMTP_PORT=587` (TLS) ou 465 (SSL) e ajustar `usar_ssl` em `enviar_email` se necessário.
+   - `401/403` no Graph: revisar permissões do app e `admin consent`.
+   - `404` no site/pasta: revisar `SHAREPOINT_SITE` e `SHAREPOINT_FOLDER_PATH`.
+   - Falha no webhook Teams: validar URL do webhook e política do tenant.
 
 ---
 
@@ -254,11 +273,13 @@ O script:
 
 - **Segurança de credenciais**
   - Nunca commitar `.env`.
+  - Nunca commitar chaves privadas (`*id_rsa*`, `*id_ed25519*`, `*.pem`).
   - Usar senhas de app e/ou cofres de segredo quando for para produção.
 
 - **Monitoramento**
   - Revisar periodicamente se o número de eventos e o conteúdo das narrativas fazem sentido.
   - Caso a IA falhe com frequência, verificar limites de uso e chaves.
+  - Acompanhar estatísticas do cache da IA (`hits`, `misses`, `novos`) no console.
 
 - **Extensões futuras**
   - Adicionar novos tipos de relatório mudando apenas:
@@ -277,11 +298,14 @@ pip install -r requirements.txt
 # Testar conexão com o banco
 python db_connector.py
 
-# Gerar HTML sem enviar e-mail
+# Gerar HTML local (sem SharePoint/Teams)
 python main.py --dry-run
 
-# Gerar HTML e enviar e-mail
+# Gerar HTML + SharePoint + Teams
 python main.py
+
+# Gerar sem IA (fallback por regras)
+python main.py --no-ai
 
 # Rodar agendado toda segunda às 07:00
 python scheduler.py

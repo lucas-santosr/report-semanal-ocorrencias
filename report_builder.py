@@ -9,9 +9,25 @@ Layout baseado em <table> para máxima compatibilidade:
 """
 
 import re
+import base64
+import os
 import pandas as pd
 from datetime import datetime
 from config import COMPANY_NAME, REPORT_TITLE
+
+
+def _logo_data_uri() -> str:
+    """
+    Lê logo_energimp.png e retorna um data URI base64.
+    Funciona independente de onde o HTML for salvo.
+    Retorna string vazia se o arquivo não existir.
+    """
+    logo_path = os.path.join(os.path.dirname(__file__), "logo_energimp.png")
+    if not os.path.exists(logo_path):
+        return ""
+    with open(logo_path, "rb") as f:
+        encoded = base64.b64encode(f.read()).decode("ascii")
+    return f"data:image/png;base64,{encoded}"
 
 
 # ──────────────────────────────────────────────────────────
@@ -82,40 +98,14 @@ def gerar_html_email(eventos: list[dict], data_inicio, data_fim, inline_logo: bo
     """
     periodo_str  = f"{data_inicio.strftime('%d/%m/%Y')} a {data_fim.strftime('%d/%m/%Y')}"
     gerado_em    = datetime.now().strftime("%d/%m/%Y às %H:%M")
-    logo_src     = "cid:logo_energimp" if inline_logo else "logo_energimp.png"
+    logo_src     = "cid:logo_energimp" if inline_logo else _logo_data_uri()
 
-    total     = len(eventos)
-    n_deslig  = sum(1 for e in eventos if _get_tipo(e["resumo"]) == "Desligamento")
-    n_manut   = sum(1 for e in eventos if _get_tipo(e["resumo"]) == "Manutenção")
-    n_outros  = total - n_deslig - n_manut
-
-    parques = sorted(set(
-        re.sub(r"^(PEOL|SE|SU|LT)-", "", e["instalacao"])
-        for e in eventos if _get_tipo(e["resumo"]) == "Desligamento"
-    ))
+    total = len(eventos)
 
     # ── Blocos de eventos ──────────────────────────────
     blocos_html = ""
     for ev in eventos:
         blocos_html += _bloco_evento(ev)
-
-    # ── Tags de parques ────────────────────────────────
-    parques_tags = "".join(
-        f'<span style="display:inline-block;background:#1a3c5e;color:#fff;'
-        f'font-size:11px;font-weight:700;padding:3px 10px;border-radius:20px;'
-        f'margin:2px 3px;letter-spacing:.5px;">{p}</span>'
-        for p in parques
-    ) or '<span style="color:#718096;">Nenhum</span>'
-
-    outros_cell = ""
-    if n_outros > 0:
-        outros_cell = f"""
-        <td width="25%" style="padding:0 6px;text-align:center;">
-          <div style="background:#EEF2FF;border:1px solid #C5CAE9;border-radius:10px;padding:12px 8px;">
-            <div style="font-size:28px;font-weight:800;color:#3949AB;line-height:1;">{n_outros}</div>
-            <div style="font-size:10px;color:#718096;text-transform:uppercase;margin-top:3px;">Outros</div>
-          </div>
-        </td>"""
 
     # ── HTML COMPLETO ──────────────────────────────────
     html = f"""<!DOCTYPE html>
@@ -192,35 +182,13 @@ def gerar_html_email(eventos: list[dict], data_inicio, data_fim, inline_logo: bo
       <tr>
         <td style="background:#ffffff;padding:20px 36px;
                    border-left:1px solid #dce3ed;border-right:1px solid #dce3ed;">
-          <table width="100%" cellpadding="0" cellspacing="0" border="0">
-            <tr>
-              <!-- Total -->
-              <td class="stat-cell" width="25%" style="padding:0 6px;text-align:center;">
-                <div style="background:#EBF4FF;border:1px solid #BFD5F0;
-                            border-radius:10px;padding:12px 8px;">
-                  <div style="font-size:28px;font-weight:800;color:#1a3c5e;line-height:1;">{total}</div>
-                  <div style="font-size:10px;color:#718096;text-transform:uppercase;margin-top:3px;">
-                    Total Ocorrências</div>
-                </div>
-              </td>
-              <!-- Desligamentos -->
-              <td class="stat-cell" width="25%" style="padding:0 6px;text-align:center;">
-                <div style="background:#FFF3E0;border:1px solid #FFCC80;
-                            border-radius:10px;padding:12px 8px;">
-                  <div style="font-size:28px;font-weight:800;color:#E65100;line-height:1;">{n_deslig}</div>
-                  <div style="font-size:10px;color:#718096;text-transform:uppercase;margin-top:3px;">
-                    Desligamentos</div>
-                </div>
-              </td>
-              {outros_cell if n_outros > 0 else ""}
-            </tr>
-          </table>
-          <!-- Parques afetados -->
-          <div style="margin-top:16px;padding-top:14px;border-top:1px solid #EEF2F7;">
-            <div style="font-size:10px;color:#718096;text-transform:uppercase;
-                        letter-spacing:.5px;margin-bottom:6px;">
-              Parques com desligamentos</div>
-            {parques_tags}
+          <div style="text-align:center;">
+            <div style="display:inline-block;background:#EBF4FF;border:1px solid #BFD5F0;
+                        border-radius:10px;padding:14px 32px;">
+              <div style="font-size:36px;font-weight:800;color:#1a3c5e;line-height:1;">{total}</div>
+              <div style="font-size:10px;color:#718096;text-transform:uppercase;
+                          letter-spacing:.5px;margin-top:4px;">Total de Ocorrências</div>
+            </div>
           </div>
         </td>
       </tr>

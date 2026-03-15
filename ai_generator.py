@@ -8,9 +8,15 @@
 """
 
 import re
+import os
+import json
+import hashlib
 import time
 import pandas as pd
-from config import AI_PROVIDER, OPENAI_API_KEY, OPENAI_MODEL, GEMINI_API_KEY, GEMINI_MODEL
+from config import (
+    AI_PROVIDER, OPENAI_API_KEY, OPENAI_MODEL, GEMINI_API_KEY, GEMINI_MODEL,
+    AI_CACHE_ENABLED, AI_CACHE_PATH, AI_CACHE_MAX_ITEMS,
+)
 
 # ──────────────────────────────────────────────────────────
 # PROMPT SISTEMA – contexto da empresa
@@ -70,7 +76,88 @@ class AIGenerator:
     def __init__(self):
         self.provider = AI_PROVIDER.lower()
         self._client  = None
+        self._cache_enabled = AI_CACHE_ENABLED
+        self._cache_path = os.path.abspath(os.path.join(os.path.dirname(__file__), AI_CACHE_PATH))
+        self._cache_max_items = max(100, AI_CACHE_MAX_ITEMS)
+        self._cache: dict[str, str] = {}
+        self._cache_hits = 0
+        self._cache_misses = 0
+        self._cache_new_entries = 0
+
+        self._load_cache()
         self._init_client()
+
+    def _current_model_name(self) -> str:
+        return OPENAI_MODEL if self.provider == "openai" else GEMINI_MODEL
+
+    @staticmethod
+    def _norm_txt(texto: str) -> str:
+        texto = (texto or "").strip()
+        return re.sub(r"\s+", " ", texto)
+
+    @staticmethod
+    def _fmt_dt_cache(dt) -> str:
+        if pd.isna(dt):
+            return ""
+        try:
+            return dt.strftime("%Y-%m-%d %H:%M")
+        except Exception:
+            return str(dt)
+
+    def _fingerprint_evento(self, evento: dict) -> str:
+        timeline_norm = []
+        for entry in evento.get("timeline", []):
+            if isinstance(entry, dict):
+                timeline_norm.append({
+                    "data_hora": self._fmt_dt_cache(entry.get("data_hora")),
+                    "desc_fato": self._norm_txt(str(entry.get("desc_fato", ""))),
+                    "texto": self._norm_txt(str(entry.get("texto", ""))),
+                })
+            else:
+                timeline_norm.append({
+                    "texto": self._norm_txt(_get_texto_entry(entry)),
+                })
+
+        payload = {
+            "instalacao": self._norm_txt(str(evento.get("instalacao", ""))),
+            "localizacao": self._norm_txt(str(evento.get("localizacao", ""))),
+            "resumo": self._norm_txt(str(evento.get("resumo", ""))),
+            "causa": self._norm_txt(str(evento.get("causa", ""))),
+            "prot_atuada": self._norm_txt(str(evento.get("prot_atuada", ""))),
+            "dt_inicio": self._fmt_dt_cache(evento.get("dt_inicio")),
+            "dt_termino": self._fmt_dt_cache(evento.get("dt_termino")),
+            "timeline": timeline_norm,
+        }
+        raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def _build_cache_key(self, evento: dict) -> str:
+        return f"{self.provider}:{self._current_model_name()}:{self._fingerprint_evento(evento)}"
+
+    def _load_cache(self) -> None:
+        if not self._cache_enabled:
+            return
+        if not os.path.exists(self._cache_path):
+            return
+        try:
+            with open(self._cache_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                self._cache = {str(k): str(v) for k, v in data.items() if isinstance(v, str)}
+                print(f"🧠 Cache IA carregado: {len(self._cache)} narrativas.")
+        except Exception as e:
+            print(f"⚠️  Não foi possível carregar cache de IA ({e}). Continuando sem cache.")
+            self._cache = {}
+
+    def _save_cache(self) -> None:
+        if not self._cache_enabled:
+            return
+        try:
+            os.makedirs(os.path.dirname(self._cache_path), exist_ok=True)
+            with open(self._cache_path, "w", encoding="utf-8") as f:
+                json.dump(self._cache, f, ensure_ascii=False)
+        except Exception as e:
+            print(f"⚠️  Não foi possível salvar cache de IA ({e}).")
 
     def _init_client(self):
         if self.provider == "openai":
@@ -155,6 +242,12 @@ class AIGenerator:
         Gera a narrativa para um evento.
         Faz até `retry` tentativas em caso de erro da API.
         """
+        cache_key = self._build_cache_key(evento)
+        if self._cache_enabled and cache_key in self._cache:
+            self._cache_hits += 1
+            return self._cache[cache_key]
+
+        self._cache_misses += 1
         prompt = self._montar_prompt(evento)
         for tentativa in range(1, retry + 1):
             try:
@@ -162,13 +255,20 @@ class AIGenerator:
                     texto = self._chamar_openai(prompt)
                 else:
                     texto = self._chamar_gemini(prompt)
+                if self._cache_enabled and texto:
+                    self._cache[cache_key] = texto
+                    self._cache_new_entries += 1
                 return texto
             except Exception as e:
                 print(f"  ⚠️  Tentativa {tentativa}/{retry} falhou: {e}")
                 if tentativa < retry:
                     time.sleep(2 ** tentativa)   # backoff exponencial
         # fallback: retorna texto padrão baseado nos dados
-        return _narrativa_fallback(evento)
+        texto = _narrativa_fallback(evento)
+        if self._cache_enabled and texto:
+            self._cache[cache_key] = texto
+            self._cache_new_entries += 1
+        return texto
 
     def gerar_todos(self, eventos: list[dict], delay: float = 0.5) -> list[dict]:
         """
@@ -181,6 +281,19 @@ class AIGenerator:
             ev["narrativa"] = self.gerar(ev)
             if i < total:
                 time.sleep(delay)
+        if self._cache_enabled and self._cache_new_entries > 0:
+            if len(self._cache) > self._cache_max_items:
+                # Mantém os itens mais recentes inseridos em memória.
+                # dict preserva ordem de inserção em Python 3.7+.
+                excesso = len(self._cache) - self._cache_max_items
+                for _ in range(excesso):
+                    self._cache.pop(next(iter(self._cache)))
+            self._save_cache()
+        if self._cache_enabled:
+            print(
+                f"🧠 Cache IA | hits={self._cache_hits} | misses={self._cache_misses} | "
+                f"novos={self._cache_new_entries} | total={len(self._cache)}"
+            )
         return eventos
 
 
