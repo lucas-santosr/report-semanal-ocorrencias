@@ -105,6 +105,6 @@ SHAREPOINT_FOLDER_PATH = os.getenv("SHAREPOINT_FOLDER_PATH", "")
 # ──────────────────────────────────────────────────────────
 # RELATÓRIO
 # ──────────────────────────────────────────────────────────
-DAYS_BACK       = 12     # janela de dias (seg → dom anterior)
+DAYS_BACK       = 7     # janela de dias (seg → dom anterior)
 COMPANY_NAME    = "ENERGIMP"
 REPORT_TITLE    = "Report Semanal de Ocorrências - Pós Operação"
