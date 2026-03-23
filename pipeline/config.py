@@ -9,8 +9,8 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Carrega .env a partir da pasta do projeto (onde está config.py), não do CWD
-_env_path = Path(__file__).resolve().parent / ".env"
+# Carrega .env da raiz do projeto (um nível acima de pipeline/)
+_env_path = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(dotenv_path=_env_path)
 
 
@@ -32,6 +32,7 @@ def _ler_teams_url_do_arquivo() -> str:
         pass
     return ""
 
+
 # ──────────────────────────────────────────────────────────
 # BANCO DE DADOS (PostgreSQL)
 # ──────────────────────────────────────────────────────────
@@ -45,15 +46,16 @@ DB_CONFIG = {
 }
 
 # ──────────────────────────────────────────────────────────
-# IA – Geração de textos (escolha ONE_PROVIDER)
+# IA – Geração de textos
 # ──────────────────────────────────────────────────────────
 AI_PROVIDER = os.getenv("AI_PROVIDER", "openai")  # "openai" | "gemini"
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")        # ← definir em variável de ambiente
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 OPENAI_MODEL   = os.getenv("OPENAI_MODEL", "gpt-4.1")
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")        # ← definir em variável de ambiente
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL   = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+
 
 def _getenv_bool(name: str, default: bool = False) -> bool:
     val = os.getenv(name)
@@ -61,26 +63,22 @@ def _getenv_bool(name: str, default: bool = False) -> bool:
         return default
     return val.strip().lower() in ("1", "true", "t", "yes", "y", "on")
 
-# Cache de narrativas (deduplicação entre execuções)
+
 AI_CACHE_ENABLED   = _getenv_bool("AI_CACHE_ENABLED", True)
 AI_CACHE_PATH      = os.getenv("AI_CACHE_PATH", ".cache/ai_narrativas_cache.json")
 AI_CACHE_MAX_ITEMS = int(os.getenv("AI_CACHE_MAX_ITEMS", "2000"))
 
 # ──────────────────────────────────────────────────────────
-# E-MAIL (SMTP)
+# E-MAIL (SMTP) — desativado no pipeline atual
 # ──────────────────────────────────────────────────────────
-SMTP_HOST     = os.getenv("SMTP_HOST", "smtp.gmail.com")       # Gmail
-# SMTP_HOST   = "smtp.office365.com"   # Outlook/Microsoft 365
-SMTP_PORT     = int(os.getenv("SMTP_PORT", "587"))             # TLS  (SSL → 465)
-SMTP_USER     = os.getenv("SMTP_USER", "")                     # ← definir em variável de ambiente
-SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")                 # Senha de App (Google) ← definir em variável de ambiente
+SMTP_HOST     = os.getenv("SMTP_HOST", "smtp.office365.com")
+SMTP_PORT     = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USER     = os.getenv("SMTP_USER", "")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 
-EMAIL_FROM    = os.getenv("EMAIL_FROM", "Pós Operação <lucas.rodrigues@energimp.com.br>")
-EMAIL_TO      = [
-    "lucas.rodrigues@energimp.com.br",
-#    "destinatario2@empresa.com",
-]
-EMAIL_CC      = []   # cópias (opcional)
+EMAIL_FROM = os.getenv("EMAIL_FROM", "Pós Operação <lucas.rodrigues@energimp.com.br>")
+EMAIL_TO   = [e.strip() for e in os.getenv("EMAIL_TO", "lucas.rodrigues@energimp.com.br").split(",") if e.strip()]
+EMAIL_CC   = [e.strip() for e in os.getenv("EMAIL_CC", "").split(",") if e.strip()]
 
 # ──────────────────────────────────────────────────────────
 # MICROSOFT TEAMS
@@ -90,21 +88,16 @@ TEAMS_WEBHOOK_URL = os.getenv("TEAMS_WEBHOOK_URL", "") or _ler_teams_url_do_arqu
 # ──────────────────────────────────────────────────────────
 # SHAREPOINT / MICROSOFT GRAPH API
 # ──────────────────────────────────────────────────────────
-# Pré-requisito: registrar um app no Azure AD (Entra ID) com permissão
-#   Sites.ReadWrite.All  (Application, não Delegated) e conceder admin consent.
-#
-MS_TENANT_ID     = os.getenv("MS_TENANT_ID",     "")   # ID do tenant (diretório)
-MS_CLIENT_ID     = os.getenv("MS_CLIENT_ID",     "")   # ID do app registration
-MS_CLIENT_SECRET = os.getenv("MS_CLIENT_SECRET", "")   # Segredo do app
+MS_TENANT_ID     = os.getenv("MS_TENANT_ID",     "")
+MS_CLIENT_ID     = os.getenv("MS_CLIENT_ID",     "")
+MS_CLIENT_SECRET = os.getenv("MS_CLIENT_SECRET", "")
 
-# URL do site SharePoint (sem barra final)
 SHAREPOINT_SITE        = os.getenv("SHAREPOINT_SITE", "")
-# Caminho da pasta dentro da biblioteca "Documentos Partilhados" (sem barra inicial/final)
 SHAREPOINT_FOLDER_PATH = os.getenv("SHAREPOINT_FOLDER_PATH", "")
 
 # ──────────────────────────────────────────────────────────
 # RELATÓRIO
 # ──────────────────────────────────────────────────────────
-DAYS_BACK       = 7     # janela de dias (seg → dom anterior)
-COMPANY_NAME    = "ENERGIMP"
-REPORT_TITLE    = "Report Semanal de Ocorrências - Pós Operação"
+DAYS_BACK    = int(os.getenv("DAYS_BACK", "7"))
+COMPANY_NAME = "ENERGIMP"
+REPORT_TITLE = "Report Semanal de Ocorrências - Pós Operação"

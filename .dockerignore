@@ -1,0 +1,31 @@
+# Credenciais — NUNCA entram na imagem
+.env
+
+# Cache e artefatos de runtime (montados como volumes em produção)
+.cache/
+logs/
+dist/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Ambiente virtual local
+.venv/
+venv/
+
+# Ferramentas locais — não são necessárias no container
+tools/
+
+# Build PyInstaller
+build/
+*.spec
+
+# Git e Claude
+.git/
+.claude/
+
+# Docs (não precisam ir pro container)
+docs/
+nginx/

@@ -4,3 +4,8 @@ openai>=1.0                 # se AI_PROVIDER = "openai"
 google-generativeai>=0.8    # se AI_PROVIDER = "gemini"
 schedule>=1.2               # agendamento automático (opcional)
 python-dotenv>=1.0          # leitura de variáveis do .env
+
+# API / Deploy
+fastapi>=0.111
+uvicorn[standard]>=0.29
+apscheduler>=3.10           # scheduler semanal dentro do container

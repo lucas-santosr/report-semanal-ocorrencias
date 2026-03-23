@@ -1,0 +1,19 @@
+services:
+  energimp-report:
+    build: .
+    container_name: energimp-report
+    restart: unless-stopped
+    ports:
+      - "8000:8000"       # exposto localmente; nginx faz proxy externamente
+    env_file:
+      - .env              # credenciais nunca entram na imagem
+    volumes:
+      - ./dist:/app/dist          # HTMLs gerados persistem no host
+      - ./logs:/app/logs          # logs persistem no host
+      - ./.cache:/app/.cache      # cache de narrativas IA persiste no host
+    networks:
+      - energimp-net
+
+networks:
+  energimp-net:
+    external: true    # mesma rede do nginx — crie com: docker network create energimp-net

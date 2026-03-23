@@ -15,10 +15,7 @@ import os
 import argparse
 from datetime import datetime
 
-# ── Adiciona pasta do projeto ao path ──────────────────────
-sys.path.insert(0, os.path.dirname(__file__))
-
-from logger import get_logger, log_execucao, log_erro
+from pipeline.logger import get_logger, log_execucao, log_erro
 
 log = get_logger("main")
 
@@ -32,7 +29,6 @@ def parse_args():
     p.add_argument("--no-ai",     action="store_true",
                    help="Desativa IA e usa narrativa baseada em regras.")
     return p.parse_args()
-
 
 
 def _banner():
@@ -53,9 +49,9 @@ def run():
     try:
         log_execucao(log, "COLETA", "conectando ao PostgreSQL")
         print("\n🗄️  Fonte: Banco de dados PostgreSQL")
-        from db_connector import buscar_eventos, agrupar_eventos, calcular_janela_semanal
+        from pipeline.db_connector import buscar_eventos, agrupar_eventos, calcular_janela_semanal
         data_inicio, data_fim = calcular_janela_semanal()
-        df = buscar_eventos(data_inicio, data_fim)
+        df     = buscar_eventos(data_inicio, data_fim)
         eventos = agrupar_eventos(df)
         log.info("Coleta concluída | periodo=%s → %s | eventos=%d",
                  data_inicio, data_fim, len(eventos))
@@ -75,21 +71,21 @@ def run():
     if args.no_ai:
         log_execucao(log, "IA", "desativada – usando fallback por regras")
         print("🔇 IA desativada – usando narrativa por regras (fallback).")
-        from ai_generator import _narrativa_fallback
+        from pipeline.ai_generator import _narrativa_fallback
         for ev in eventos:
             ev["narrativa"] = _narrativa_fallback(ev)
     else:
         log_execucao(log, "IA", "gerando narrativas")
         print("🤖 Gerando narrativas com IA...")
         try:
-            from ai_generator import AIGenerator
-            gen = AIGenerator()
+            from pipeline.ai_generator import AIGenerator
+            gen    = AIGenerator()
             eventos = gen.gerar_todos(eventos, delay=0.5)
             log.info("Narrativas geradas com sucesso | total=%d", len(eventos))
         except Exception as e:
             log_erro(log, "IA", e)
             print(f"⚠️  IA falhou ({e}). Usando narrativa por regras.")
-            from ai_generator import _narrativa_fallback
+            from pipeline.ai_generator import _narrativa_fallback
             for ev in eventos:
                 ev["narrativa"] = _narrativa_fallback(ev)
 
@@ -97,15 +93,8 @@ def run():
     try:
         log_execucao(log, "HTML", "gerando relatório")
         print("\n🎨 Gerando HTML do relatório...")
-        from report_builder import gerar_html_email
-        # inline_logo=False → logo sempre embarcada em base64 no arquivo HTML
-        # (CID só será necessário quando o envio de e-mail for reativado)
-        html_body = gerar_html_email(
-            eventos,
-            data_inicio,
-            data_fim,
-            inline_logo=False,
-        )
+        from pipeline.report_builder import gerar_html_email
+        html_body = gerar_html_email(eventos, data_inicio, data_fim, inline_logo=False)
         log.info("HTML gerado | tamanho=%d bytes", len(html_body))
     except Exception as e:
         log_erro(log, "HTML", e)
@@ -113,10 +102,7 @@ def run():
         sys.exit(1)
 
     # ── 3a. Salvar HTML ────────────────────────────────────
-    save_path = args.save_html
-    if not save_path:
-        save_path = f"dist/report_energimp_{data_fim.strftime('%Y%m%d')}_d{len(eventos)}.html"
-
+    save_path = args.save_html or f"dist/report_energimp_{data_fim.strftime('%Y%m%d')}_d{len(eventos)}.html"
     try:
         os.makedirs(os.path.dirname(save_path), exist_ok=True)
         with open(save_path, "w", encoding="utf-8") as f:
@@ -140,7 +126,7 @@ def run():
     else:
         try:
             log_execucao(log, "SHAREPOINT", "fazendo upload do HTML")
-            from sharepoint_uploader import fazer_upload
+            from pipeline.sharepoint_uploader import fazer_upload
             sharepoint_url = fazer_upload(save_path)
             if sharepoint_url:
                 log.info("SharePoint: arquivo publicado | url=%s", sharepoint_url)
@@ -155,11 +141,11 @@ def run():
         log.info("dry-run ativo – envio ao Teams ignorado")
         print("🔔 Modo DRY-RUN: Teams NÃO notificado.")
     else:
-        from config import TEAMS_WEBHOOK_URL
+        from pipeline.config import TEAMS_WEBHOOK_URL
         if TEAMS_WEBHOOK_URL:
             try:
                 log_execucao(log, "TEAMS", "enviando Adaptive Card")
-                from teams_sender import enviar_teams
+                from pipeline.teams_sender import enviar_teams
                 ok = enviar_teams(eventos, data_inicio, data_fim, html_url=sharepoint_url)
                 if ok:
                     log.info("Teams: mensagem entregue com sucesso")

@@ -5,10 +5,11 @@
 ╚══════════════════════════════════════════════════════════╝
 """
 
+import re
 import psycopg2
 import pandas as pd
 from datetime import datetime, timedelta
-from config import DB_CONFIG, DAYS_BACK
+from .config import DB_CONFIG, DAYS_BACK
 
 
 # ──────────────────────────────────────────────────────────
@@ -58,7 +59,7 @@ def calcular_janela_semanal(days_back: int = DAYS_BACK):
     (segunda anterior → domingo).
     """
     hoje        = datetime.now().date()
-    data_fim    = hoje                          # até hoje (exclusive no SQL)
+    data_fim    = hoje
     data_inicio = hoje - timedelta(days=days_back)
     return data_inicio, data_fim
 
@@ -102,13 +103,11 @@ def agrupar_eventos(df: pd.DataFrame) -> list[dict]:
         grp = grp.sort_values("data_hora")
         first = grp.iloc[0]
 
-        # Início e término
         inicio_rows  = grp[grp["desc_fato"] == "INÍCIO"]
         termino_rows = grp[grp["desc_fato"] == "TÉRMINO"]
         dt_inicio  = inicio_rows["data_hora"].min()  if not inicio_rows.empty  else grp["data_hora"].min()
         dt_termino = termino_rows["data_hora"].max() if not termino_rows.empty else pd.NaT
 
-        # Timeline limpa
         timeline = []
         for _, row in grp.iterrows():
             rt = _limpar_texto(row["registro_tempos"])
@@ -133,7 +132,7 @@ def agrupar_eventos(df: pd.DataFrame) -> list[dict]:
             "dt_inicio":       dt_inicio,
             "dt_termino":      dt_termino,
             "timeline":        timeline,
-            "narrativa":       "",   # preenchida pelo ai_generator
+            "narrativa":       "",
         })
 
     eventos.sort(key=lambda e: e["dt_inicio"])
@@ -152,7 +151,6 @@ def _limpar_texto(t) -> str:
 
 def _fmt_num_evento(numero_evento) -> str:
     """COG 2026/1832 → 1832/2026"""
-    import re
     if not numero_evento or not isinstance(numero_evento, str):
         return "–"
     m = re.search(r"(\d{4})/(\d+)", numero_evento)
@@ -161,7 +159,6 @@ def _fmt_num_evento(numero_evento) -> str:
 
 def _fmt_instalacao(instalacao, localizacao) -> str:
     """PEOL-AMP + C1 → AMP C1"""
-    import re
     inst = re.sub(r"^(PEOL|SE|SU|LT)-", "", str(instalacao)).strip() if pd.notna(instalacao) else ""
     loc  = str(localizacao).strip() if pd.notna(localizacao) else ""
     return f"{inst} {loc}".strip()
@@ -169,7 +166,6 @@ def _fmt_instalacao(instalacao, localizacao) -> str:
 
 def _fmt_protecao_short(prot) -> str:
     """'51N - Sobrecorrente...' → '51N'"""
-    import re
     if not isinstance(prot, str):
         return "–"
     m = re.match(r"^([\w/]+)", prot.strip())
@@ -181,9 +177,6 @@ def _fmt_protecao_short(prot) -> str:
 # ──────────────────────────────────────────────────────────
 
 def testar_conexao():
-    """
-    Testa a conexão com o banco usando DB_CONFIG.
-    """
     print("🔌 Testando conexão com o banco de dados...")
     try:
         conn = psycopg2.connect(**DB_CONFIG)

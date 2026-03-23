@@ -13,16 +13,15 @@ import base64
 import os
 import pandas as pd
 from datetime import datetime
-from config import COMPANY_NAME, REPORT_TITLE
+from .config import COMPANY_NAME, REPORT_TITLE
 
 
 def _logo_data_uri() -> str:
     """
-    Lê logo_energimp.png e retorna um data URI base64.
+    Lê logo_energimp.png (raiz do projeto) e retorna data URI base64.
     Funciona independente de onde o HTML for salvo.
-    Retorna string vazia se o arquivo não existir.
     """
-    logo_path = os.path.join(os.path.dirname(__file__), "logo_energimp.png")
+    logo_path = os.path.join(os.path.dirname(__file__), "..", "logo_energimp.png")
     if not os.path.exists(logo_path):
         return ""
     with open(logo_path, "rb") as f:
@@ -95,19 +94,17 @@ def gerar_html_email(eventos: list[dict], data_inicio, data_fim, inline_logo: bo
     """
     Retorna string HTML completa pronta para ser enviada
     como corpo de e-mail (HTML compatível com Outlook/Gmail).
+
+    inline_logo=False → logo embarcada em base64 (uso em arquivo/SharePoint)
+    inline_logo=True  → usa CID cid:logo_energimp (uso em e-mail MIME)
     """
-    periodo_str  = f"{data_inicio.strftime('%d/%m/%Y')} a {data_fim.strftime('%d/%m/%Y')}"
-    gerado_em    = datetime.now().strftime("%d/%m/%Y às %H:%M")
-    logo_src     = "cid:logo_energimp" if inline_logo else _logo_data_uri()
+    periodo_str = f"{data_inicio.strftime('%d/%m/%Y')} a {data_fim.strftime('%d/%m/%Y')}"
+    gerado_em   = datetime.now().strftime("%d/%m/%Y às %H:%M")
+    logo_src    = "cid:logo_energimp" if inline_logo else _logo_data_uri()
+    total       = len(eventos)
 
-    total = len(eventos)
+    blocos_html = "".join(_bloco_evento(ev) for ev in eventos)
 
-    # ── Blocos de eventos ──────────────────────────────
-    blocos_html = ""
-    for ev in eventos:
-        blocos_html += _bloco_evento(ev)
-
-    # ── HTML COMPLETO ──────────────────────────────────
     html = f"""<!DOCTYPE html>
 <html lang="pt-BR" xmlns="http://www.w3.org/1999/xhtml">
 <head>
@@ -133,52 +130,37 @@ def gerar_html_email(eventos: list[dict], data_inicio, data_fim, inline_logo: bo
 </head>
 <body style="margin:0;padding:0;background:#F0F4F8;font-family:'Segoe UI',Helvetica,Arial,sans-serif;">
 
-<!-- pré-cabeçalho invisível -->
 <div style="display:none;max-height:0;overflow:hidden;color:#F0F4F8;">
   {REPORT_TITLE} | {COMPANY_NAME} | {periodo_str} | {total} ocorrências
 </div>
 
-<!-- Wrapper externo -->
 <table width="100%" cellpadding="0" cellspacing="0" border="0"
        style="background:#F0F4F8;padding:24px 0;">
   <tr><td align="center">
-
-    <!-- Container principal 680px -->
     <table class="container" width="680" cellpadding="0" cellspacing="0" border="0"
            style="max-width:680px;width:100%;">
 
-
-      <!-- ════ CABEÇALHO ════ -->
+      <!-- CABEÇALHO -->
       <tr>
         <td style="background:linear-gradient(135deg,#1a3c5e 0%,#0d2640 100%);
-                   border-radius:14px 14px 0 0;padding:32px 36px 24px;position:relative;">
+                   border-radius:14px 14px 0 0;padding:32px 36px 24px;">
           <table width="100%" cellpadding="0" cellspacing="0" border="0">
             <tr>
-              <!-- Logo -->
               <td valign="middle">
-                <img src="{logo_src}"
-                     alt="{COMPANY_NAME}"
-                     style="display:block;height:40px;">
+                <img src="{logo_src}" alt="{COMPANY_NAME}" style="display:block;height:40px;">
               </td>
-              <!-- Título + Período -->
               <td align="right" valign="middle">
-                <div style="font-size:12px;color:rgba(255,255,255,.8);font-weight:600;">
-                  {REPORT_TITLE}</div>
-                <div style="font-size:19px;font-weight:800;color:#ffffff;margin:4px 0;">
-                  📅 {periodo_str}</div>
-                <div style="font-size:10px;color:rgba(255,255,255,.5);">
-                  Gerado em {gerado_em}</div>
+                <div style="font-size:12px;color:rgba(255,255,255,.8);font-weight:600;">{REPORT_TITLE}</div>
+                <div style="font-size:19px;font-weight:800;color:#ffffff;margin:4px 0;">📅 {periodo_str}</div>
+                <div style="font-size:10px;color:rgba(255,255,255,.5);">Gerado em {gerado_em}</div>
               </td>
             </tr>
           </table>
-          <!-- barra verde decorativa -->
-          <div style="height:3px;background:#00a651;border-radius:2px;
-                      width:100px;margin-top:18px;"></div>
+          <div style="height:3px;background:#00a651;border-radius:2px;width:100px;margin-top:18px;"></div>
         </td>
       </tr>
 
-
-      <!-- ════ SUMÁRIO ESTATÍSTICO ════ -->
+      <!-- SUMÁRIO -->
       <tr>
         <td style="background:#ffffff;padding:20px 36px;
                    border-left:1px solid #dce3ed;border-right:1px solid #dce3ed;">
@@ -193,8 +175,7 @@ def gerar_html_email(eventos: list[dict], data_inicio, data_fim, inline_logo: bo
         </td>
       </tr>
 
-
-      <!-- ════ TÍTULO SEÇÃO EVENTOS ════ -->
+      <!-- TÍTULO SEÇÃO -->
       <tr>
         <td style="background:#f8fafc;padding:16px 36px 8px;
                    border-left:1px solid #dce3ed;border-right:1px solid #dce3ed;
@@ -202,15 +183,13 @@ def gerar_html_email(eventos: list[dict], data_inicio, data_fim, inline_logo: bo
           <table cellpadding="0" cellspacing="0" border="0">
             <tr>
               <td style="width:4px;background:#00a651;border-radius:2px;">&nbsp;</td>
-              <td style="padding-left:10px;font-size:14px;font-weight:700;
-                         color:#1a3c5e;">Ocorrências do Período</td>
+              <td style="padding-left:10px;font-size:14px;font-weight:700;color:#1a3c5e;">Ocorrências do Período</td>
             </tr>
           </table>
         </td>
       </tr>
 
-
-      <!-- ════ EVENTOS ════ -->
+      <!-- EVENTOS -->
       <tr>
         <td style="background:#f8fafc;padding:8px 36px 24px;
                    border-left:1px solid #dce3ed;border-right:1px solid #dce3ed;">
@@ -218,15 +197,12 @@ def gerar_html_email(eventos: list[dict], data_inicio, data_fim, inline_logo: bo
         </td>
       </tr>
 
-
-      <!-- ════ RODAPÉ ════ -->
+      <!-- RODAPÉ -->
       <tr>
         <td style="background:#1a3c5e;padding:18px 36px;
                    border-radius:0 0 14px 14px;text-align:center;">
-          <div style="font-size:12px;color:rgba(255,255,255,.85);font-weight:700;
-                      letter-spacing:1px;">{COMPANY_NAME}</div>
-          <div style="font-size:10px;color:rgba(255,255,255,.55);margin-top:4px;
-                      line-height:1.8;">
+          <div style="font-size:12px;color:rgba(255,255,255,.85);font-weight:700;letter-spacing:1px;">{COMPANY_NAME}</div>
+          <div style="font-size:10px;color:rgba(255,255,255,.55);margin-top:4px;line-height:1.8;">
             {REPORT_TITLE} &nbsp;|&nbsp; {periodo_str}<br>
             Este relatório é gerado automaticamente a partir do banco de dados do EQM - Equipment.<br>
             <em>Documento de uso interno.</em>
@@ -234,9 +210,9 @@ def gerar_html_email(eventos: list[dict], data_inicio, data_fim, inline_logo: bo
         </td>
       </tr>
 
-    </table><!-- /container -->
+    </table>
   </td></tr>
-</table><!-- /wrapper -->
+</table>
 
 </body>
 </html>"""
@@ -249,15 +225,14 @@ def gerar_html_email(eventos: list[dict], data_inicio, data_fim, inline_logo: bo
 # ──────────────────────────────────────────────────────────
 
 def _bloco_evento(ev: dict) -> str:
-    tipo   = _get_tipo(ev["resumo"])
-    cfg    = TIPO_CONFIG.get(tipo, TIPO_CONFIG["Outro"])
-    duracao = _fmt_duracao(ev["dt_inicio"], ev["dt_termino"])
+    tipo     = _get_tipo(ev["resumo"])
+    cfg      = TIPO_CONFIG.get(tipo, TIPO_CONFIG["Outro"])
+    duracao  = _fmt_duracao(ev["dt_inicio"], ev["dt_termino"])
     prot_cor = _prot_cor(ev["prot_short"])
 
     h_inicio  = ev["dt_inicio"].strftime("%d/%m %Hh%M")  if pd.notna(ev["dt_inicio"])  else "–"
     h_termino = ev["dt_termino"].strftime("%Hh%M")        if pd.notna(ev["dt_termino"]) else "–"
 
-    # Badge de proteção
     prot_badge = ""
     if ev["prot_short"] not in ("–", "NÃO ATUADA", "00", "N/A", "NÃO"):
         prot_badge = (
@@ -266,43 +241,37 @@ def _bloco_evento(ev: dict) -> str:
             f'letter-spacing:.5px;white-space:nowrap;">{ev["prot_short"]}</span>'
         )
 
-    # Duração formatada
     dur_color = "#E65100" if tipo == "Desligamento" else "#2E7D32"
-    dur_badge = (
-        f'<span style="font-size:11px;font-weight:700;color:{dur_color};">'
-        f'⏱ {duracao}</span>'
-    )
+    dur_badge = f'<span style="font-size:11px;font-weight:700;color:{dur_color};">⏱ {duracao}</span>'
 
-    # Timeline HTML (todos os registros)
     tl_rows = ""
     for entry in ev["timeline"]:
-        # suporta dict (db_connector) e tuple (generate_report legacy)
         if isinstance(entry, dict):
-            dt     = entry.get("data_hora")
-            hora   = dt.strftime("%H:%M") if pd.notna(dt) else "–"
-            desc   = entry["desc_fato"]
-            texto  = entry["texto"]
-        else:  # tuple: (datetime, texto, desc_fato)
-            dt     = entry[0]
-            hora   = dt.strftime("%H:%M") if pd.notna(dt) else "–"
-            texto  = str(entry[1]) if len(entry) > 1 else ""
-            desc   = str(entry[2]) if len(entry) > 2 else ""
-        texto   = texto.replace("\n", "<br>")
-        # Remove prefixo INÍCIO/TÉRMINO do texto
-        texto   = re.sub(r"^(INÍCIO|TÉRMINO)\s*[-–]\s*", "", texto).strip()
+            dt    = entry.get("data_hora")
+            hora  = dt.strftime("%H:%M") if pd.notna(dt) else "–"
+            desc  = entry["desc_fato"]
+            texto = entry["texto"]
+        else:
+            dt    = entry[0]
+            hora  = dt.strftime("%H:%M") if pd.notna(dt) else "–"
+            texto = str(entry[1]) if len(entry) > 1 else ""
+            desc  = str(entry[2]) if len(entry) > 2 else ""
+
+        texto = texto.replace("\n", "<br>")
+        texto = re.sub(r"^(INÍCIO|TÉRMINO)\s*[-–]\s*", "", texto).strip()
 
         if desc == "INÍCIO":
-            dot_color = "#E65100"
+            dot_color  = "#E65100"
             badge_html = ('<span style="background:#FFEBE5;color:#BF360C;font-size:9px;'
                           'font-weight:800;padding:1px 6px;border-radius:10px;'
                           'margin-right:4px;letter-spacing:.5px;">INÍCIO</span>')
         elif desc == "TÉRMINO":
-            dot_color = "#2E7D32"
+            dot_color  = "#2E7D32"
             badge_html = ('<span style="background:#E8F5E9;color:#1B5E20;font-size:9px;'
                           'font-weight:800;padding:1px 6px;border-radius:10px;'
                           'margin-right:4px;letter-spacing:.5px;">TÉRMINO</span>')
         else:
-            dot_color = "#CBD5E0"
+            dot_color  = "#CBD5E0"
             badge_html = ""
 
         tl_rows += f"""
@@ -311,8 +280,7 @@ def _bloco_evento(ev: dict) -> str:
               text-align:right;font-size:10px;font-weight:700;color:#A0AEC0;
               white-space:nowrap;">{hora}</td>
           <td valign="top" style="width:10px;padding-top:8px;">
-            <div style="width:8px;height:8px;background:{dot_color};
-                        border-radius:50%;"></div>
+            <div style="width:8px;height:8px;background:{dot_color};border-radius:50%;"></div>
           </td>
           <td style="padding:5px 0 5px 8px;font-size:11.5px;color:#4A5568;
                      border-left:2px solid #EDF2F7;line-height:1.6;">
@@ -326,34 +294,25 @@ def _bloco_evento(ev: dict) -> str:
            style="background:#ffffff;border-left:4px solid {cfg['border']};
                   border-radius:8px;margin-bottom:14px;
                   box-shadow:0 1px 4px rgba(0,0,0,.08);">
-
-      <!-- Cabeçalho do card -->
       <tr>
-        <td style="background:{cfg['bg']};padding:12px 16px;
-                   border-radius:6px 6px 0 0;">
+        <td style="background:{cfg['bg']};padding:12px 16px;border-radius:6px 6px 0 0;">
           <table width="100%" cellpadding="0" cellspacing="0" border="0">
             <tr>
-              <!-- Ícone + Número + Instalação -->
               <td valign="middle">
                 <table cellpadding="0" cellspacing="0" border="0">
                   <tr>
                     <td style="font-size:20px;padding-right:10px;">{cfg['icon']}</td>
                     <td valign="middle">
-                      <div style="font-size:17px;font-weight:800;color:#1a3c5e;
-                                  line-height:1.1;">{ev['num_fmt']}</div>
+                      <div style="font-size:17px;font-weight:800;color:#1a3c5e;line-height:1.1;">{ev['num_fmt']}</div>
                       <div style="font-size:10px;color:#718096;font-weight:600;
-                                  text-transform:uppercase;letter-spacing:.5px;
-                                  margin-top:1px;">{ev['instalacao_fmt']}</div>
+                                  text-transform:uppercase;letter-spacing:.5px;margin-top:1px;">{ev['instalacao_fmt']}</div>
                     </td>
                   </tr>
                 </table>
               </td>
-              <!-- Tempo + Proteção -->
               <td align="right" valign="middle">
-                <div style="font-size:12px;font-weight:600;color:#4A5568;
-                            margin-bottom:4px;">{h_inicio} → {h_termino}</div>
-                <table cellpadding="0" cellspacing="0" border="0"
-                       style="float:right;">
+                <div style="font-size:12px;font-weight:600;color:#4A5568;margin-bottom:4px;">{h_inicio} → {h_termino}</div>
+                <table cellpadding="0" cellspacing="0" border="0" style="float:right;">
                   <tr>
                     <td style="padding-right:6px;">{dur_badge}</td>
                     <td>{prot_badge}</td>
@@ -364,14 +323,11 @@ def _bloco_evento(ev: dict) -> str:
           </table>
         </td>
       </tr>
-
-      <!-- Narrativa IA -->
       <tr>
         <td style="padding:12px 16px 8px;">
           <table width="100%" cellpadding="0" cellspacing="0" border="0">
             <tr>
-              <td valign="top" style="width:16px;font-size:14px;
-                  color:{cfg['border']};padding-right:6px;padding-top:2px;">➡</td>
+              <td valign="top" style="width:16px;font-size:14px;color:{cfg['border']};padding-right:6px;padding-top:2px;">➡</td>
               <td style="font-size:13px;color:#2D3748;line-height:1.75;">
                 {ev['narrativa'] or '<em style="color:#A0AEC0;">Narrativa não disponível.</em>'}
               </td>
@@ -379,8 +335,6 @@ def _bloco_evento(ev: dict) -> str:
           </table>
         </td>
       </tr>
-
-      <!-- Timeline expansível -->
       <tr>
         <td style="padding:0 16px 14px;">
           <details style="cursor:pointer;">
@@ -397,5 +351,4 @@ def _bloco_evento(ev: dict) -> str:
           </details>
         </td>
       </tr>
-
     </table>"""
