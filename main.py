@@ -146,7 +146,20 @@ def run():
             try:
                 log_execucao(log, "TEAMS", "enviando Adaptive Card")
                 from pipeline.teams_sender import enviar_teams
-                ok = enviar_teams(eventos, data_inicio, data_fim, html_url=sharepoint_url)
+                from pipeline.db_connector import buscar_si_chart_por_complexidade_fase
+                chart_pts: list[dict] | None = None
+                try:
+                    chart_pts = buscar_si_chart_por_complexidade_fase()
+                    log.info("Teams: dados do gráfico SIs | barras=%d", len(chart_pts))
+                except Exception as ex_chart:
+                    log.warning("Teams: gráfico SIs omitido (falha na query) | %s", ex_chart)
+                ok = enviar_teams(
+                    eventos,
+                    data_inicio,
+                    data_fim,
+                    html_url=sharepoint_url,
+                    chart_data=chart_pts,
+                )
                 if ok:
                     log.info("Teams: mensagem entregue com sucesso")
                 else:

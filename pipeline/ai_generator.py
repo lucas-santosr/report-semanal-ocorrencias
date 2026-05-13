@@ -14,8 +14,18 @@ import hashlib
 import time
 import pandas as pd
 from .config import (
-    AI_PROVIDER, OPENAI_API_KEY, OPENAI_MODEL, GEMINI_API_KEY, GEMINI_MODEL,
-    AI_CACHE_ENABLED, AI_CACHE_PATH, AI_CACHE_MAX_ITEMS,
+    AI_PROVIDER,
+    OPENAI_API_KEY,
+    OPENAI_MODEL,
+    OPENAI_BASE_URL,
+    OPENAI_FALLBACK_MODEL,
+    OPENROUTER_HTTP_REFERER,
+    OPENROUTER_APP_TITLE,
+    GEMINI_API_KEY,
+    GEMINI_MODEL,
+    AI_CACHE_ENABLED,
+    AI_CACHE_PATH,
+    AI_CACHE_MAX_ITEMS,
 )
 
 # ──────────────────────────────────────────────────────────
@@ -92,7 +102,11 @@ class AIGenerator:
         self._init_client()
 
     def _current_model_name(self) -> str:
-        return OPENAI_MODEL if self.provider == "openai" else GEMINI_MODEL
+        if self.provider != "openai":
+            return GEMINI_MODEL
+        if OPENAI_FALLBACK_MODEL:
+            return f"{OPENAI_MODEL}|fb:{OPENAI_FALLBACK_MODEL}"
+        return OPENAI_MODEL
 
     @staticmethod
     def _norm_txt(texto: str) -> str:
@@ -163,8 +177,26 @@ class AIGenerator:
         if self.provider == "openai":
             try:
                 from openai import OpenAI
-                self._client = OpenAI(api_key=OPENAI_API_KEY)
-                print(f"🤖 IA: OpenAI ({OPENAI_MODEL}) inicializado.")
+
+                client_kw: dict = {"api_key": OPENAI_API_KEY}
+                if OPENAI_BASE_URL:
+                    client_kw["base_url"] = OPENAI_BASE_URL
+                hdrs = {}
+                if OPENROUTER_HTTP_REFERER:
+                    hdrs["HTTP-Referer"] = OPENROUTER_HTTP_REFERER
+                if OPENROUTER_APP_TITLE:
+                    hdrs["X-Title"] = OPENROUTER_APP_TITLE
+                if hdrs:
+                    client_kw["default_headers"] = hdrs
+
+                self._client = OpenAI(**client_kw)
+                dest = "OpenRouter" if "openrouter" in OPENAI_BASE_URL.lower() else "API OpenAI-compatível"
+                if OPENAI_BASE_URL:
+                    print(f"🤖 IA: {dest} | modelo={OPENAI_MODEL}" + (
+                        f" | fallback={OPENAI_FALLBACK_MODEL}" if OPENAI_FALLBACK_MODEL else ""
+                    ) + f" | base={OPENAI_BASE_URL}")
+                else:
+                    print(f"🤖 IA: OpenAI ({OPENAI_MODEL}) inicializado.")
             except ImportError:
                 raise ImportError("Execute: pip install openai")
         elif self.provider == "gemini":
@@ -206,16 +238,38 @@ class AIGenerator:
             registros_formatados = registros_fmt or "  (sem registros detalhados)",
         )
 
-    def _chamar_openai(self, prompt_user: str) -> str:
+    @staticmethod
+    def _extrair_texto_openai(response) -> str:
+        if not getattr(response, "choices", None):
+            raise ValueError("Resposta da IA sem choices")
+        msg = response.choices[0].message
+        content = getattr(msg, "content", None) if msg is not None else None
+        if content is None or not str(content).strip():
+            raise ValueError("Conteúdo vazio da IA")
+        return str(content).strip()
+
+    def _openai_completion(self, prompt_user: str, model: str) -> str:
         response = self._client.chat.completions.create(
-            model    = OPENAI_MODEL,
+            model    = model,
             messages = [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user",   "content": prompt_user},
             ],
             max_completion_tokens = 300,
         )
-        return response.choices[0].message.content.strip()
+        return self._extrair_texto_openai(response)
+
+    def _chamar_openai(self, prompt_user: str) -> str:
+        try:
+            return self._openai_completion(prompt_user, OPENAI_MODEL)
+        except Exception as e_primary:
+            if not OPENAI_FALLBACK_MODEL:
+                raise
+            print(
+                f"  ⚠️  Modelo principal '{OPENAI_MODEL}' falhou ({e_primary!s}); "
+                f"tentando fallback '{OPENAI_FALLBACK_MODEL}'…"
+            )
+            return self._openai_completion(prompt_user, OPENAI_FALLBACK_MODEL)
 
     def _chamar_gemini(self, prompt_user: str) -> str:
         response = self._client.generate_content(

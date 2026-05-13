@@ -54,6 +54,9 @@ def _bloco_evento(ev: dict, primeiro: bool) -> dict:
     prot = ev.get("prot_short", "")
     prot_str = prot if prot and prot not in ("–", "NÃO ATUADA", "00", "N/A", "NÃO") else "Não atuada"
 
+    causa_raw = (ev.get("causa") or "").strip()
+    causa_txt = causa_raw if causa_raw else "Não informada"
+
     tipo_label = {
         "Desligamento": "⚡ Desligamento Automático",
         "Manutenção":   "🔧 Manutenção Corretiva",
@@ -86,6 +89,7 @@ def _bloco_evento(ev: dict, primeiro: bool) -> dict:
                     {"title": "Término",  "value": dt_termino},
                     {"title": "Duração",  "value": duracao},
                     {"title": "Proteção", "value": prot_str},
+                    {"title": "Causa", "value": causa_txt},
                 ],
             },
             {
@@ -98,7 +102,41 @@ def _bloco_evento(ev: dict, primeiro: bool) -> dict:
     }
 
 
-def _montar_card(eventos: list[dict], data_inicio, data_fim, html_url: str = "") -> dict:
+def _bloco_grafico_si(chart_data: list[dict]) -> list[dict]:
+    """Elementos Adaptive Card 1.5: título + Chart.HorizontalBar."""
+    return [
+        {
+            "type": "TextBlock",
+            "text": "SIs em aberto por complexidade e fase operacional",
+            "weight": "Bolder",
+            "size": "Medium",
+            "separator": True,
+            "wrap": True,
+        },
+        {
+            "type": "TextBlock",
+            "text": "Estados: Em Análise, Encaminhada, Em Execução",
+            "isSubtle": True,
+            "wrap": True,
+            "spacing": "None",
+        },
+        {
+            "type": "Chart.HorizontalBar",
+            "title": "Quantidade de SIs",
+            "displayMode": "PartToWhole",
+            "color": "categoricalLightBlue",
+            "data": chart_data,
+        },
+    ]
+
+
+def _montar_card(
+    eventos: list[dict],
+    data_inicio,
+    data_fim,
+    html_url: str = "",
+    chart_data: list[dict] | None = None,
+) -> dict:
     """Monta o payload de Adaptive Card para o Teams Webhook."""
     periodo_str = f"{data_inicio.strftime('%d/%m/%Y')} a {data_fim.strftime('%d/%m/%Y')}"
     total       = len(eventos)
@@ -145,6 +183,9 @@ def _montar_card(eventos: list[dict], data_inicio, data_fim, html_url: str = "")
         *blocos_eventos,
     ]
 
+    if chart_data:
+        body.extend(_bloco_grafico_si(chart_data))
+
     actions = []
     if html_url:
         actions.append({
@@ -153,10 +194,11 @@ def _montar_card(eventos: list[dict], data_inicio, data_fim, html_url: str = "")
             "url": html_url,
         })
 
+    card_version = "1.5" if chart_data else "1.2"
     content = {
         "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
         "type": "AdaptiveCard",
-        "version": "1.2",
+        "version": card_version,
         "body": body,
     }
     if actions:
@@ -174,18 +216,32 @@ def _montar_card(eventos: list[dict], data_inicio, data_fim, html_url: str = "")
     }
 
 
-def enviar_teams(eventos: list[dict], data_inicio, data_fim, html_url: str = "") -> bool:
+def enviar_teams(
+    eventos: list[dict],
+    data_inicio,
+    data_fim,
+    html_url: str = "",
+    chart_data: list[dict] | None = None,
+) -> bool:
     """
     Envia o resumo semanal ao canal do Microsoft Teams via Incoming Webhook.
     html_url: URL do SharePoint (opcional — adiciona botão no card).
+    chart_data: pontos {"x","y"} para Chart.HorizontalBar (Adaptive Card 1.5); vazio omite o gráfico.
     Retorna True em caso de sucesso, False caso contrário.
     """
     periodo_str = f"{data_inicio.strftime('%d/%m/%Y')} a {data_fim.strftime('%d/%m/%Y')}"
     print("📨 Enviando para o Microsoft Teams...")
-    log.info("Iniciando envio | periodo=%s | eventos=%d | url=%s",
-             periodo_str, len(eventos), html_url or "sem link")
+    log.info(
+        "Iniciando envio | periodo=%s | eventos=%d | url=%s | chart_pontos=%d",
+        periodo_str,
+        len(eventos),
+        html_url or "sem link",
+        len(chart_data) if chart_data else 0,
+    )
 
-    payload = _montar_card(eventos, data_inicio, data_fim, html_url=html_url)
+    payload = _montar_card(
+        eventos, data_inicio, data_fim, html_url=html_url, chart_data=chart_data
+    )
     log.debug("Payload Teams:\n%s", json.dumps(payload, ensure_ascii=False, indent=2))
 
     try:

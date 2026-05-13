@@ -52,6 +52,13 @@ AI_PROVIDER = os.getenv("AI_PROVIDER", "openai")  # "openai" | "gemini"
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 OPENAI_MODEL   = os.getenv("OPENAI_MODEL", "gpt-4.1")
+# Base da API compatível com OpenAI (ex.: OpenRouter). Vazio = endpoint padrão OpenAI.
+OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "").strip()
+# Modelo alternativo na mesma API (ex.: segundo slug OpenRouter) se o principal falhar.
+OPENAI_FALLBACK_MODEL = os.getenv("OPENAI_FALLBACK_MODEL", "").strip()
+# Headers opcionais recomendados pelo OpenRouter (https://openrouter.ai/docs).
+OPENROUTER_HTTP_REFERER = os.getenv("OPENROUTER_HTTP_REFERER", "").strip()
+OPENROUTER_APP_TITLE    = os.getenv("OPENROUTER_APP_TITLE", "").strip()
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL   = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
@@ -101,3 +108,27 @@ SHAREPOINT_FOLDER_PATH = os.getenv("SHAREPOINT_FOLDER_PATH", "")
 DAYS_BACK    = int(os.getenv("DAYS_BACK", "7"))
 COMPANY_NAME = "ENERGIMP"
 REPORT_TITLE = "Report Semanal de Ocorrências - Pós Operação"
+
+# ──────────────────────────────────────────────────────────
+# AGENDAMENTO (API – APScheduler em api.py)
+# ──────────────────────────────────────────────────────────
+# SCHEDULE_MODE: "weekly" (cron) ou "interval" / "hourly" (disparo a cada N horas).
+_raw_schedule_mode = os.getenv("SCHEDULE_MODE", "weekly").strip().lower()
+if _raw_schedule_mode in ("interval", "hourly"):
+    SCHEDULE_MODE = "interval"
+else:
+    SCHEDULE_MODE = "weekly"
+
+# Em modo interval: período entre execuções (horas). Ignorado em weekly.
+SCHEDULE_INTERVAL_HOURS = max(1, min(720, int(os.getenv("SCHEDULE_INTERVAL_HOURS", "1"))))
+
+# Dia da semana: 0–6 ou mon, tue, …, sun (APScheduler; 0 = segunda). Usado só em weekly.
+_raw_schedule_dow = os.getenv("SCHEDULE_DAY_OF_WEEK", "mon").strip().lower()
+if _raw_schedule_dow.isdigit():
+    SCHEDULE_DAY_OF_WEEK = int(_raw_schedule_dow)
+else:
+    SCHEDULE_DAY_OF_WEEK = _raw_schedule_dow
+
+SCHEDULE_HOUR   = max(0, min(23, int(os.getenv("SCHEDULE_HOUR", "7"))))
+SCHEDULE_MINUTE = max(0, min(59, int(os.getenv("SCHEDULE_MINUTE", "0"))))
+SCHEDULE_ENABLED = _getenv_bool("SCHEDULE_ENABLED", True)

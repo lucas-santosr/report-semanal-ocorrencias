@@ -9,6 +9,7 @@
 ║     GET  /api/report/run/{job_id}    → status de uma exec.   ║
 ║     GET  /api/report/jobs            → histórico de exec.    ║
 ║     GET  /api/report/logs            → últimas linhas do log ║
+║     GET  /api/report/schedule        → config do agendamento ║
 ╚══════════════════════════════════════════════════════════════╝
 """
 
@@ -20,6 +21,15 @@ from datetime import datetime
 
 from fastapi import FastAPI, BackgroundTasks, HTTPException
 from apscheduler.schedulers.background import BackgroundScheduler
+
+from pipeline.config import (
+    SCHEDULE_DAY_OF_WEEK,
+    SCHEDULE_ENABLED,
+    SCHEDULE_HOUR,
+    SCHEDULE_INTERVAL_HOURS,
+    SCHEDULE_MINUTE,
+    SCHEDULE_MODE,
+)
 
 app = FastAPI(
     title="ENERGIMP – Report API",
@@ -70,10 +80,10 @@ def _executar_pipeline(job_id: str, dry_run: bool, no_ai: bool) -> None:
         })
 
 
-# ── Scheduler semanal ─────────────────────────────────────────
+# ── Scheduler (weekly ou interval) ────────────────────────────
 
 def _trigger_semanal():
-    """Disparado pelo APScheduler toda segunda-feira às 07:00."""
+    """Disparado pelo APScheduler conforme `SCHEDULE_MODE` e demais `SCHEDULE_*` no `.env`."""
     job_id = f"sched-{datetime.now().strftime('%Y%m%d-%H%M')}"
     _jobs[job_id] = {
         "status":     "running",
@@ -85,18 +95,39 @@ def _trigger_semanal():
     _executar_pipeline(job_id, dry_run=False, no_ai=False)
 
 
-scheduler = BackgroundScheduler(timezone="America/Sao_Paulo")
-scheduler.add_job(_trigger_semanal, "cron", day_of_week="mon", hour=7, minute=0)
+SCHEDULER_TZ = "America/Sao_Paulo"
+scheduler = BackgroundScheduler(timezone=SCHEDULER_TZ)
+_scheduler_started = False
+
+if SCHEDULE_ENABLED:
+    if SCHEDULE_MODE == "interval":
+        scheduler.add_job(
+            _trigger_semanal,
+            "interval",
+            hours=SCHEDULE_INTERVAL_HOURS,
+        )
+    else:
+        scheduler.add_job(
+            _trigger_semanal,
+            "cron",
+            day_of_week=SCHEDULE_DAY_OF_WEEK,
+            hour=SCHEDULE_HOUR,
+            minute=SCHEDULE_MINUTE,
+        )
 
 
 @app.on_event("startup")
 def _startup():
-    scheduler.start()
+    global _scheduler_started
+    if SCHEDULE_ENABLED:
+        scheduler.start()
+        _scheduler_started = True
 
 
 @app.on_event("shutdown")
 def _shutdown():
-    scheduler.shutdown(wait=False)
+    if _scheduler_started:
+        scheduler.shutdown(wait=False)
 
 
 # ── Rotas ──────────────────────────────────────────────────────
@@ -109,6 +140,32 @@ def health():
         "service":   "energimp-report",
         "timestamp": datetime.now().isoformat(),
     }
+
+
+@app.get("/api/report/schedule", tags=["status"])
+def get_schedule():
+    """Configuração do agendamento e próximo disparo (se o scheduler estiver ativo)."""
+    next_run = None
+    if SCHEDULE_ENABLED and _scheduler_started:
+        jobs = scheduler.get_jobs()
+        if jobs and jobs[0].next_run_time is not None:
+            next_run = jobs[0].next_run_time.isoformat()
+
+    out: dict = {
+        "enabled":  SCHEDULE_ENABLED,
+        "timezone": SCHEDULER_TZ,
+        "mode":     SCHEDULE_MODE,
+        "next_run": next_run,
+    }
+    if SCHEDULE_MODE == "interval":
+        out["interval_hours"] = SCHEDULE_INTERVAL_HOURS
+        out["frequency"] = f"every_{SCHEDULE_INTERVAL_HOURS}_hours"
+    else:
+        out["day_of_week"] = SCHEDULE_DAY_OF_WEEK
+        out["hour"] = SCHEDULE_HOUR
+        out["minute"] = SCHEDULE_MINUTE
+        out["frequency"] = "weekly"
+    return out
 
 
 @app.post("/api/report/run", status_code=202, tags=["pipeline"])

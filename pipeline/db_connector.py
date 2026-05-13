@@ -38,17 +38,60 @@ SELECT
 FROM "EQM_BI_ENERGIMP".bi_evento e
 INNER JOIN "EQM_BI_ENERGIMP".bi_evento_registro r
     ON e.cod_evento = r.cod_evento
+INNER JOIN "EQM_BI_ENERGIMP".bi_ativo a
+    ON e.cod_ativo = a.cod_ativo
 LEFT JOIN "EQM_BI_ENERGIMP".bi_evento_carac c
     ON  c.cod_evento = e.cod_evento
     AND c.cod_carac  = '160'
 WHERE
     e.data_inicio >= %(data_inicio)s
     AND e.data_inicio <  %(data_fim)s
-    AND e.text_evento_tipo   = 'GERAÇÃO > OCORRÊNCIA > BOP > COM DESLIGAMENTO'
+    AND e.principal = 'Sim'
+    AND e.text_evento_tipo IN (
+        'GERAÇÃO > OCORRÊNCIA > BOP > COM DESLIGAMENTO',
+        'GERAÇÃO > OCORRÊNCIA > BOP > ORIGEM EXTERNA > COM DESLIGAMENTO'
+    )
     AND e.desc_evento_estado = 'Disponível'
+    AND a.desc_especie = 'FUNÇÃO OPERACIONAL'
+    AND a.desc_familia IN (
+        'LINHA DE TRANSMISSÃO',
+        'LINHA DE TRANSMISSÃO 138kV',
+        'LINHA DE TRANSMISSÃO 69kV',
+        'DISJUNTOR',
+        'UNIDADE GERADORA',
+        'SUBESTAÇÃO',
+        'USINA',
+        'TRANSFORMADOR',
+        'REDE DE MÉDIA TENSÃO',
+        'REDE MT DE DISTRIBUIÇÃO AÉREA'
+    )
+    AND e.cod_instalacao NOT LIKE '%%SU%%'
+    AND e.desc_localizacao NOT LIKE '%%SU%%'
 ORDER BY
     e.cod_evento,
     data_hora;
+"""
+
+# Agregação de SIs para gráfico no Adaptive Card (Teams)
+SQL_SI_COMPLEXIDADE_FASE = """
+SELECT
+    si.desc_si_natureza AS complexidade,
+    CASE
+        WHEN si.cod_equipe_direito_modificacao = 'COG'     THEN 'Em Tempo Real'
+        WHEN si.cod_equipe_direito_modificacao = 'PRE-POS' THEN 'Em Pré Operação'
+        ELSE si.cod_equipe_direito_modificacao
+    END AS fase_operacional,
+    COUNT(*) AS qtde_sis
+FROM "EQM_BI_ENERGIMP".bi_si si
+WHERE
+    si.desc_si_estado IN ('Em Análise', 'Encaminhada', 'Em Execução')
+    AND EXTRACT(YEAR FROM si.data_inicio) IN (2025, 2026)
+GROUP BY
+    si.desc_si_natureza,
+    si.cod_equipe_direito_modificacao
+ORDER BY
+    si.desc_si_natureza,
+    fase_operacional;
 """
 
 
@@ -170,6 +213,41 @@ def _fmt_protecao_short(prot) -> str:
         return "–"
     m = re.match(r"^([\w/]+)", prot.strip())
     return m.group(1) if m else prot.strip()
+
+
+def buscar_si_chart_por_complexidade_fase(max_barras: int = 40) -> list[dict]:
+    """
+    Executa a agregação de SIs por natureza e fase operacional.
+    Retorna lista de pontos {"x": rótulo, "y": int} para Chart.HorizontalBar no Teams.
+    """
+    conn = psycopg2.connect(**DB_CONFIG)
+    try:
+        df = pd.read_sql_query(SQL_SI_COMPLEXIDADE_FASE, conn)
+    finally:
+        conn.close()
+
+    if df.empty:
+        return []
+
+    pontos: list[dict] = []
+    for _, row in df.iterrows():
+        c = str(row["complexidade"]).strip() if pd.notna(row["complexidade"]) else ""
+        fase = str(row["fase_operacional"]).strip() if pd.notna(row["fase_operacional"]) else ""
+        try:
+            n = int(row["qtde_sis"])
+        except (TypeError, ValueError, KeyError):
+            continue
+        if n < 0:
+            continue
+        label = f"{c} — {fase}" if c and fase else (c or fase or "—")
+        if len(label) > 120:
+            label = label[:117] + "..."
+        pontos.append({"x": label, "y": n})
+
+    pontos.sort(key=lambda p: p["y"], reverse=True)
+    if len(pontos) > max_barras:
+        pontos = pontos[:max_barras]
+    return pontos
 
 
 # ──────────────────────────────────────────────────────────
