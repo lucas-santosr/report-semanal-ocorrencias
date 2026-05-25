@@ -124,7 +124,6 @@ def _bloco_grafico_si(chart_data: list[dict]) -> list[dict]:
             "type": "Chart.HorizontalBar",
             "title": "Quantidade de SIs",
             "displayMode": "PartToWhole",
-            "color": "categoricalLightBlue",
             "data": chart_data,
         },
     ]
@@ -226,7 +225,7 @@ def enviar_teams(
     """
     Envia o resumo semanal ao canal do Microsoft Teams via Incoming Webhook.
     html_url: URL do SharePoint (opcional — adiciona botão no card).
-    chart_data: pontos {"x","y"} para Chart.HorizontalBar (Adaptive Card 1.5); vazio omite o gráfico.
+    chart_data: pontos {"x","y","color"} para Chart.HorizontalBar (Adaptive Card 1.5); vazio omite o gráfico.
     Retorna True em caso de sucesso, False caso contrário.
     """
     periodo_str = f"{data_inicio.strftime('%d/%m/%Y')} a {data_fim.strftime('%d/%m/%Y')}"

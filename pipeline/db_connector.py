@@ -215,10 +215,20 @@ def _fmt_protecao_short(prot) -> str:
     return m.group(1) if m else prot.strip()
 
 
+_COR_FASE_SI_CHART = {
+    "Em Tempo Real": "categoricalLightBlue",
+    "Em Pré Operação": "categoricalGreen",
+}
+
+
+def _cor_si_chart_por_fase(fase: str) -> str:
+    return _COR_FASE_SI_CHART.get(fase.strip(), "neutral")
+
+
 def buscar_si_chart_por_complexidade_fase(max_barras: int = 40) -> list[dict]:
     """
     Executa a agregação de SIs por natureza e fase operacional.
-    Retorna lista de pontos {"x": rótulo, "y": int} para Chart.HorizontalBar no Teams.
+    Retorna lista de pontos {"x", "y", "color"} para Chart.HorizontalBar no Teams.
     """
     conn = psycopg2.connect(**DB_CONFIG)
     try:
@@ -242,7 +252,7 @@ def buscar_si_chart_por_complexidade_fase(max_barras: int = 40) -> list[dict]:
         label = f"{c} — {fase}" if c and fase else (c or fase or "—")
         if len(label) > 120:
             label = label[:117] + "..."
-        pontos.append({"x": label, "y": n})
+        pontos.append({"x": label, "y": n, "color": _cor_si_chart_por_fase(fase)})
 
     pontos.sort(key=lambda p: p["y"], reverse=True)
     if len(pontos) > max_barras:
